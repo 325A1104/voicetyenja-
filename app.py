@@ -7,7 +7,7 @@ from pydub import AudioSegment
 
 st.set_page_config(page_title="ボイスチェンジャーアプリ", page_icon="🌱")
 st.title("🌱 ボイスチェンジャーアプリ（VOICEVOX）")
-st.caption("①ファイルから全文抽出 ②テキストの読み上げ ③マイクで音を拾って抽出＆お喋り")
+st.caption("①ファイルから全文抽出 ②テキストの読み上げ")
 
 VOICEVOX_URL = os.environ.get("VOICEVOX_URL", "http://127.0.0.1:50021")
 AUDIO_EXTS = (".wav", ".mp3", ".m4a", ".ogg", ".flac")
@@ -19,7 +19,7 @@ def load_whisper_model():
     import whisper
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    return whisper.load_model("large", device=device)
+    return whisper.load_model("base", device=device)
 
 
 def synthesize_zunda(
@@ -55,9 +55,10 @@ def synthesize_zunda(
     return s_res.content, t
 
 
-def transcribe_audio_bytes(audio_bytes: bytes, prefix: str = "in") -> str:
+def transcribe_audio_bytes(audio_bytes: bytes, prefix: str = "in", ext: str = ".wav") -> str:
     model = load_whisper_model()
-    in_path = os.path.join(tempfile.gettempdir(), f"{prefix}_raw.wav")
+    safe_ext = ext if ext else ".wav"
+    in_path = os.path.join(tempfile.gettempdir(), f"{prefix}_raw{safe_ext}")
     out_path = os.path.join(tempfile.gettempdir(), f"{prefix}_16k.wav")
     with open(in_path, "wb") as f:
         f.write(audio_bytes)
@@ -90,10 +91,9 @@ with st.sidebar:
     auto_zunda = st.checkbox("語尾に「なのだ！」を自動付与", value=True)
     drive_dir = st.text_input("ドライブ音声フォルダ", value="/content/drive/MyDrive")
 
-tab1, tab2, tab3 = st.tabs([
+tab1, tab2 = st.tabs([
     "📂 1. ファイルから抽出",
     "🗣️ 2. テキストの読み上げ",
-    "🎤 3. マイクで音を拾って抽出＆お喋り",
 ])
 
 with tab1:
@@ -126,7 +126,8 @@ with tab1:
 
     if src_bytes is not None:
         st.audio(src_bytes)
-        tmp_src = os.path.join(tempfile.gettempdir(), "extract_src")
+        ext = os.path.splitext(src_label or "")[1].lower() or ".wav"
+        tmp_src = os.path.join(tempfile.gettempdir(), f"extract_src{ext}")
         with open(tmp_src, "wb") as f:
             f.write(src_bytes)
         seg = AudioSegment.from_file(tmp_src)
@@ -137,7 +138,7 @@ with tab1:
             try:
                 with st.spinner("音声全体からテキストを抽出中..."):
                     st.session_state["file_transcript"] = transcribe_audio_bytes(
-                        src_bytes, "file_tr"
+                        src_bytes, "file_tr", ext=ext
                     )
             except Exception as e:
                 st.error(f"テキスト抽出エラー: {e}")
@@ -189,43 +190,3 @@ with tab2:
             mime="audio/wav",
         )
         st.success(f"読み上げテキスト: 「{st.session_state.get('tts_spoken', '')}」")
-
-with tab3:
-    st.write("マイクで録音した音声から言葉を抽出し、ずんだもんの声でお喋りさせます。")
-    mic_audio = st.audio_input("マイクで録音する 🎙️") if hasattr(st, "audio_input") else None
-    mic_upload = st.file_uploader(
-        "または録音済みマイク音声（マイク非対応環境用）",
-        type=["wav", "mp3", "m4a", "ogg"],
-        key="mic_up",
-    )
-
-    mic_bytes = None
-    if mic_audio is not None:
-        mic_bytes = mic_audio.getvalue()
-    elif mic_upload is not None:
-        mic_bytes = mic_upload.getvalue()
-
-    if mic_bytes is not None:
-        st.audio(mic_bytes)
-        if st.button("マイク音声を抽出してずんだもんがお喋り 🔊"):
-            try:
-                with st.spinner("マイク音声から言葉を抽出中..."):
-                    heard = transcribe_audio_bytes(mic_bytes, "mic_in")
-                st.session_state["mic_heard"] = heard
-                if not heard:
-                    st.warning("音声から言葉を抽出できませんでした。もう一度はっきり話してみてください。")
-                else:
-                    with st.spinner("ずんだもん音声を生成中..."):
-                        wav_bytes, spoken = synthesize_zunda(
-                            heard, speaker_id, speed, pitch, intonation, auto_zunda
-                        )
-                    st.session_state["mic_zunda_wav"] = wav_bytes
-                    st.session_state["mic_spoken"] = spoken
-            except Exception as e:
-                st.error(f"マイク処理エラー: {e}")
-
-    if "mic_heard" in st.session_state:
-        st.text_input("抽出したマイク音声テキスト", value=st.session_state["mic_heard"])
-    if "mic_zunda_wav" in st.session_state:
-        st.audio(st.session_state["mic_zunda_wav"], format="audio/wav", autoplay=True)
-        st.success(f"ずんだもんの発話: 「{st.session_state.get('mic_spoken', '')}」")
