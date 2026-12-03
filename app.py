@@ -9,7 +9,7 @@ st.set_page_config(page_title="ボイスチェンジャーアプリ", page_icon=
 st.title("🌱 ボイスチェンジャーアプリ（VOICEVOX）")
 st.caption("①ファイルから全文抽出 ②テキストの読み上げ")
 
-VOICEVOX_URL = os.environ.get("VOICEVOX_URL", "http://127.0.0.1:50021")
+DEFAULT_VOICEVOX_URL = os.environ.get("VOICEVOX_URL", "http://127.0.0.1:50021")
 AUDIO_EXTS = (".wav", ".mp3", ".m4a", ".ogg", ".flac")
 
 
@@ -29,13 +29,15 @@ def synthesize_zunda(
     pitch: float,
     intonation: float,
     auto_zunda: bool,
+    voicevox_url: str,
 ):
+    base_url = (voicevox_url or DEFAULT_VOICEVOX_URL).strip().rstrip("/")
     t = text.strip()[:300]
     if auto_zunda and t and t[-1] not in "。！？!?":
         t += "なのだ！"
 
     q_res = requests.post(
-        f"{VOICEVOX_URL}/audio_query",
+        f"{base_url}/audio_query",
         params={"text": t, "speaker": speaker_id},
         timeout=20,
     )
@@ -46,7 +48,7 @@ def synthesize_zunda(
     query_data["intonationScale"] = intonation
 
     s_res = requests.post(
-        f"{VOICEVOX_URL}/synthesis",
+        f"{base_url}/synthesis",
         params={"speaker": speaker_id},
         json=query_data,
         timeout=30,
@@ -70,6 +72,11 @@ def transcribe_audio_bytes(audio_bytes: bytes, prefix: str = "in", ext: str = ".
 
 with st.sidebar:
     st.header("ずんだもん設定")
+    voicevox_url = st.text_input(
+        "VOICEVOX URL",
+        value=DEFAULT_VOICEVOX_URL,
+        help="例: http://bore.pub:12345",
+    )
     speaker_id = st.selectbox(
         "スタイル（話者ID）",
         options=[3, 1, 7, 5, 22, 38, 75, 76],
@@ -154,7 +161,7 @@ with tab1:
             if st.session_state.get("auto_tts_source") != transcript_text:
                 with st.spinner("抽出したテキストからずんだもん音声を生成中..."):
                     wav_bytes, spoken = synthesize_zunda(
-                        transcript_text, speaker_id, speed, pitch, intonation, auto_zunda
+                        transcript_text, speaker_id, speed, pitch, intonation, auto_zunda, voicevox_url
                     )
                     st.session_state["auto_tts_wav"] = wav_bytes
                     st.session_state["auto_tts_spoken"] = spoken
@@ -174,7 +181,7 @@ with tab2:
         try:
             with st.spinner("ずんだもん音声を生成中..."):
                 wav_bytes, spoken = synthesize_zunda(
-                    text, speaker_id, speed, pitch, intonation, auto_zunda
+                    text, speaker_id, speed, pitch, intonation, auto_zunda, voicevox_url
                 )
             st.session_state["tts_wav"] = wav_bytes
             st.session_state["tts_spoken"] = spoken
