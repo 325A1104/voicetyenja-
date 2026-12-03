@@ -4,7 +4,6 @@ pydub
 numpy
 soundfile
 pykakasi
-huggingface-hub
 openai-whisper
 torch
 audioop-lts
